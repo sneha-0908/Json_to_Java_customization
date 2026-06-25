@@ -1,0 +1,126 @@
+{
+  "microservice_name": "payment-authorization-service",
+  "service_version": "1.0.0",
+  "is_platform_triggered": true,
+  "method_signature": "public TransactionData authorizePayment(PlatformContext context, TransactionData data)",
+  "request_data_extractions": [
+    {
+      "name": "paymentId",
+      "type": "String",
+      "source": "data",
+      "path": "payment.id",
+      "required": true
+    },
+    {
+      "name": "customerId",
+      "type": "String",
+      "source": "data",
+      "path": "customer.id",
+      "required": true
+    },
+    {
+      "name": "amount",
+      "type": "BigDecimal",
+      "source": "data",
+      "path": "payment.amount",
+      "required": true
+    },
+    {
+      "name": "currency",
+      "type": "String",
+      "source": "data",
+      "path": "payment.currency",
+      "required": true
+    }
+  ],
+  "eligibility_criteria": [
+    {
+      "name": "amount_must_be_positive",
+      "condition": "amount.compareTo(BigDecimal.ZERO) > 0",
+      "error_code": "INVALID_AMOUNT",
+      "error_message": "Payment amount must be greater than zero"
+    },
+    {
+      "name": "currency_must_be_supported",
+      "condition": "isSupportedCurrency(currency)",
+      "error_code": "UNSUPPORTED_CURRENCY",
+      "error_message": "Currency is not supported"
+    }
+  ],
+  "workflow_steps": [
+    {
+      "order": 1,
+      "step_name": "load_customer_profile",
+      "step_type": "DATABASE_LOOKUP",
+      "description": "Load the customer profile by customerId",
+      "input": "customerId",
+      "output": "customerProfile"
+    },
+    {
+      "order": 2,
+      "step_name": "validate_customer_status",
+      "step_type": "APPLICATION_LOGIC_VALIDATION",
+      "condition": "customerProfile.isActive()",
+      "error_code": "CUSTOMER_INACTIVE",
+      "error_message": "Customer is not active"
+    },
+    {
+      "order": 3,
+      "step_name": "check_daily_limit",
+      "step_type": "DATABASE_QUERY",
+      "description": "Check customer daily payment total against the configured daily limit",
+      "input": {
+        "customerId": "customerId",
+        "amount": "amount"
+      },
+      "output": "dailyLimitResult"
+    },
+    {
+      "order": 4,
+      "step_name": "authorize_payment",
+      "step_type": "APPLICATION_LOGIC_VALIDATION",
+      "condition": "dailyLimitResult.isAllowed()",
+      "error_code": "DAILY_LIMIT_EXCEEDED",
+      "error_message": "Daily payment limit exceeded"
+    }
+  ],
+  "persistence_actions": [
+    {
+      "name": "save_authorization_result",
+      "action": "SAVE",
+      "repository": "paymentAuthorizationRepository",
+      "entity": "PaymentAuthorization",
+      "fields": {
+        "paymentId": "paymentId",
+        "customerId": "customerId",
+        "amount": "amount",
+        "currency": "currency",
+        "status": "APPROVED"
+      }
+    },
+    {
+      "name": "update_payment_status",
+      "action": "UPDATE",
+      "repository": "paymentRepository",
+      "entity": "Payment",
+      "identifier": "paymentId",
+      "fields": {
+        "status": "AUTHORIZED"
+      }
+    }
+  ],
+  "conditional_routing": [
+    {
+      "name": "route_approved_payment",
+      "condition": "dailyLimitResult.isAllowed() && customerProfile.isActive()",
+      "target": "settlement-service",
+      "data_key": "routing.targetService"
+    },
+    {
+      "name": "route_manual_review",
+      "condition": "amount.compareTo(new BigDecimal(\"5000.00\")) > 0",
+      "target": "manual-review-service",
+      "data_key": "routing.reviewService"
+    }
+  ]
+}
