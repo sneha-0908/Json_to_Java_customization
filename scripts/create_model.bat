@@ -3,6 +3,6 @@ setlocal
 
 cd /d "%~dp0.."
 
-ollama create json-java-coder-5 -f Modelfile
+ollama create json-java-coder-abc-1 -f Modelfile
 
 endlocal
